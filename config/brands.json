@@ -1,0 +1,32 @@
+[
+  {
+    "brand_id": "noctaro",
+    "name": "Noctaro",
+    "description": "Sleep & focus app for iOS and Android (free tier + Noctaro Plus subscription) and Noctaro for Teams, a per-seat corporate wellbeing plan.",
+    "inbound_addresses": ["hello@noctaro.example", "teams@noctaro.example", "+noctaro"],
+    "form_ids": ["nQx7Lp"],
+    "reply_tone": "Friendly, light and encouraging; short sentences. In German always use \"du\".",
+    "signature": "English: Lena from the Noctaro team\nGerman: Lena vom Noctaro-Team",
+    "booking_url": "https://noctaro.example/demo"
+  },
+  {
+    "brand_id": "mokkatal",
+    "name": "Mokkatal Coffee Roasters",
+    "description": "Specialty coffee roastery and online shop in Hamburg: beans, drip bags, coffee subscriptions and brewing gear; wholesale for cafés and offices.",
+    "inbound_addresses": ["shop@mokkatal.example", "wholesale@mokkatal.example", "+mokkatal"],
+    "form_ids": ["mK3wHs"],
+    "reply_tone": "Warm, crafty and down to earth. In German always use \"du\".",
+    "signature": "English: Jonas & the Mokkatal crew\nGerman: Jonas & die Mokkatal-Crew",
+    "booking_url": "https://mokkatal.example/wholesale"
+  },
+  {
+    "brand_id": "pixelfaehre",
+    "name": "Pixelfähre Studio",
+    "description": "Digital agency in Leipzig: websites, web apps, iOS/Android apps and UX design; projects from €15k; white-label partnerships with other agencies.",
+    "inbound_addresses": ["hello@pixelfaehre.example", "partners@pixelfaehre.example", "+pixelfaehre"],
+    "form_ids": ["pF9rJq"],
+    "reply_tone": "Professional, calm and precise; no hype. In German always use \"Sie\".",
+    "signature": "Mara Lindqvist\nPixelfähre Studio",
+    "booking_url": "https://pixelfaehre.example/call"
+  }
+]
