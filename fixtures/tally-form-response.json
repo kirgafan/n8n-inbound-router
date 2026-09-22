@@ -1,0 +1,62 @@
+{
+  "eventId": "7c1e9a52-3f0b-4d8e-a6c4-91b2d0e5f7a3",
+  "eventType": "FORM_RESPONSE",
+  "createdAt": "2026-11-28T14:05:31.204Z",
+  "data": {
+    "responseId": "Aw3kLp",
+    "submissionId": "Aw3kLp",
+    "respondentId": "Qe8vRz",
+    "formId": "pF9rJq",
+    "formName": "Projektanfrage",
+    "createdAt": "2026-11-28T14:05:30.000Z",
+    "fields": [
+      { "key": "question_V1xa9b", "label": "Vorname", "type": "INPUT_TEXT", "value": "Svenja" },
+      { "key": "question_P2kd0c", "label": "Nachname", "type": "INPUT_TEXT", "value": "Krüger" },
+      { "key": "question_Ek4m1d", "label": "E-Mail", "type": "INPUT_EMAIL", "value": "s.krueger@example.org" },
+      { "key": "question_Fr5n2e", "label": "Firma", "type": "INPUT_TEXT", "value": "Krüger & Söhne Feinkost" },
+      { "key": "question_Wb6p3f", "label": "Aktuelle Website", "type": "INPUT_LINK", "value": "https://kruegerfeinkost.example" },
+      {
+        "key": "question_Bu7q4g",
+        "label": "Budgetrahmen",
+        "type": "DROPDOWN",
+        "value": ["b1c2d3e4-0003"],
+        "options": [
+          { "id": "b1c2d3e4-0001", "text": "unter 15.000 €" },
+          { "id": "b1c2d3e4-0002", "text": "15.000 - 30.000 €" },
+          { "id": "b1c2d3e4-0003", "text": "30.000 - 60.000 €" },
+          { "id": "b1c2d3e4-0004", "text": "über 60.000 €" }
+        ]
+      },
+      {
+        "key": "question_Zt8r5h",
+        "label": "Zeitrahmen",
+        "type": "MULTIPLE_CHOICE",
+        "value": ["c9d8e7f6-0002"],
+        "options": [
+          { "id": "c9d8e7f6-0001", "text": "so schnell wie möglich" },
+          { "id": "c9d8e7f6-0002", "text": "in den nächsten 3 Monaten" },
+          { "id": "c9d8e7f6-0003", "text": "später / offen" }
+        ]
+      },
+      {
+        "key": "question_Pb9s6i",
+        "label": "Worum geht es? Beschreiben Sie Ihr Projekt kurz.",
+        "type": "TEXTAREA",
+        "value": "Wir möchten unseren Onlineshop (aktuell ein altes Shopware 5) neu aufsetzen, mit B2B-Bereich für Gastronomiekunden. Entscheidung fällt im Januar."
+      },
+      {
+        "key": "question_Ds0t7j",
+        "label": "Datenschutz",
+        "type": "CHECKBOXES",
+        "value": ["d0e1f2a3-0001"],
+        "options": [{ "id": "d0e1f2a3-0001", "text": "Ich stimme der Datenschutzerklärung zu" }]
+      },
+      {
+        "key": "question_Ds0t7j_d0e1f2a3-0001",
+        "label": "Datenschutz (Ich stimme der Datenschutzerklärung zu)",
+        "type": "CHECKBOXES",
+        "value": true
+      }
+    ]
+  }
+}

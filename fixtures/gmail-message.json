@@ -1,0 +1,32 @@
+{
+  "id": "18d4c2f0a7b31e55",
+  "threadId": "18d4c2f0a7b31e55",
+  "labelIds": ["UNREAD", "IMPORTANT", "CATEGORY_PERSONAL", "INBOX"],
+  "sizeEstimate": 6114,
+  "headers": {
+    "delivered-to": "Delivered-To: router.demo+pixelfaehre@gmail.example",
+    "from": "From: Jonas Weber <jonas.weber@example.com>",
+    "to": "To: Pixelfähre Studio <hello@pixelfaehre.example>",
+    "subject": "Subject: Relaunch Website + App - Angebot bis Mitte Dezember?",
+    "date": "Date: Fri, 27 Nov 2026 10:42:07 +0100",
+    "message-id": "Message-ID: <CAH7d0x9kQ@mail.example.com>",
+    "mime-version": "MIME-Version: 1.0",
+    "content-type": "Content-Type: multipart/alternative; boundary=\"000000000000a1b2c3\""
+  },
+  "html": "<div dir=\"ltr\"><p>Hallo Frau Lindqvist,</p><p>wir sind ein Logistik-Startup aus Halle (35 Mitarbeitende) und planen den Relaunch unserer Website plus eine erste iOS/Android-App für Fahrer.</p></div>",
+  "text": "Hallo Frau Lindqvist,\n\nwir sind ein Logistik-Startup aus Halle (35 Mitarbeitende) und planen den Relaunch unserer Website plus eine erste iOS/Android-App für unsere Fahrer. Budget ca. 60-80 TEUR, Go-live idealerweise im Mai. Ich bin Geschäftsführer und entscheide das zusammen mit unserem CTO.\n\nKönnten Sie uns bis Mitte Dezember ein grobes Angebot schicken? Unsere aktuelle Seite: https://weber-logistik.example\n\nViele Grüße\nJonas Weber\nGeschäftsführer, Weber Logistik GmbH\n+49 345 000000\n\nAm Do., 26. Nov. 2026 um 17:03 Uhr schrieb Mara Lindqvist <\nhello@pixelfaehre.example>:\n\n> Guten Tag Herr Weber,\n> vielen Dank für Ihr Interesse an Pixelfähre Studio.\n> Mit freundlichen Grüßen\n> Mara Lindqvist\n",
+  "textAsHtml": "<p>Hallo Frau Lindqvist,</p>",
+  "subject": "Relaunch Website + App - Angebot bis Mitte Dezember?",
+  "date": "2026-11-27T09:42:07.000Z",
+  "to": {
+    "value": [{ "address": "hello@pixelfaehre.example", "name": "Pixelfähre Studio" }],
+    "html": "<span class=\"mp_address_group\"><span class=\"mp_address_name\">Pixelfähre Studio</span> &lt;<a href=\"mailto:hello@pixelfaehre.example\" class=\"mp_address_email\">hello@pixelfaehre.example</a>&gt;</span>",
+    "text": "\"Pixelfähre Studio\" <hello@pixelfaehre.example>"
+  },
+  "from": {
+    "value": [{ "address": "jonas.weber@example.com", "name": "Jonas Weber" }],
+    "html": "<span class=\"mp_address_group\"><span class=\"mp_address_name\">Jonas Weber</span> &lt;<a href=\"mailto:jonas.weber@example.com\" class=\"mp_address_email\">jonas.weber@example.com</a>&gt;</span>",
+    "text": "\"Jonas Weber\" <jonas.weber@example.com>"
+  },
+  "messageId": "<CAH7d0x9kQ@mail.example.com>"
+}
