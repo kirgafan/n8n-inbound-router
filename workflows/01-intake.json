@@ -1,0 +1,265 @@
+{
+  "id": "routerIntake0001",
+  "name": "Inbound Router · Intake",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Intake\nGmail is checked every minute. Auto-replies, bounces and bulk mail are dropped before any AI call.\n\nThe form webhook takes `POST /webhook/inbound` with an `X-Router-Token` header and accepts Tally payloads or the generic JSON format. It answers in under a second (Tally waits at most 10 s) and the processing continues after that.\n\nBoth paths produce the same message format, and each message runs as its own execution of Process message.",
+        "width": 400,
+        "height": 380,
+        "color": 5
+      },
+      "id": "7d7c1eb6-4c86-4da8-a105-33895caf91d9",
+      "name": "Note · intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "labelIds": [
+            "INBOX"
+          ],
+          "readStatus": "both"
+        },
+        "options": {}
+      },
+      "id": "fb4aeec4-8881-4452-a14b-890427814987",
+      "name": "New email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "rtrGmail00000001",
+          "name": "Gmail · Inbound Router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Turns Gmail Trigger items (Simplify off) into { message } in the router's common format.\n// Auto-replies, bounces and bulk mail are dropped here, before any AI call.\n// Shared: text helpers.\nfunction clean(value) {\n  if (value === undefined || value === null) return '';\n  return String(value).replace(/\\s+/g, ' ').trim();\n}\n\nfunction truncate(value, max) {\n  const text = String(value ?? '');\n  return text.length > max ? `${text.slice(0, max - 1)}…` : text;\n}\n\nfunction escapeHtml(value) {\n  return String(value ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n}\n\n// Small, stable, non-cryptographic hash (FNV-1a, 32 bit) for ids.\nfunction shortHash(value) {\n  let hash = 0x811c9dc5;\n  const text = String(value ?? '');\n  for (let i = 0; i < text.length; i += 1) {\n    hash ^= text.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n}\n\nfunction isoOrNow(value) {\n  const date = value ? new Date(value) : new Date();\n  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();\n}\n\nconst MAX_TEXT = 12000;\n\nfunction addresses(field) {\n  // mailparser address object: { value: [{ address, name, group? }], text }\n  const out = [];\n  const groups = Array.isArray(field) ? field : field ? [field] : [];\n  for (const group of groups) {\n    for (const entry of group?.value ?? []) {\n      if (entry.address) out.push({ address: entry.address.toLowerCase(), name: clean(entry.name) });\n      for (const member of entry.group ?? []) {\n        if (member.address) out.push({ address: member.address.toLowerCase(), name: clean(member.name) });\n      }\n    }\n  }\n  return out;\n}\n\nfunction header(headers, name) {\n  // The Gmail node keeps raw header lines: { \"auto-submitted\": \"Auto-Submitted: auto-replied\" }\n  const line = headers?.[name];\n  if (!line) return '';\n  const text = String(line);\n  const colon = text.indexOf(':');\n  return clean(colon >= 0 ? text.slice(colon + 1) : text);\n}\n\nfunction headerAddresses(headers, name) {\n  return (header(headers, name).match(/[^\\s<>,;\"']+@[^\\s<>,;\"']+/g) ?? []).map((a) => a.toLowerCase());\n}\n\nfunction automatedReason(headers, fromAddress) {\n  const autoSubmitted = header(headers, 'auto-submitted').toLowerCase();\n  if (autoSubmitted && autoSubmitted !== 'no') return `auto-submitted: ${autoSubmitted}`;\n  const precedence = header(headers, 'precedence').toLowerCase();\n  if (['bulk', 'junk', 'auto_reply'].includes(precedence)) return `precedence: ${precedence}`;\n  if (header(headers, 'x-autoreply') || header(headers, 'x-autorespond')) return 'auto-reply header';\n  if (/^(mailer-daemon|postmaster)@/i.test(fromAddress)) return 'bounce';\n  return '';\n}\n\nfunction htmlToText(html) {\n  return String(html ?? '')\n    .replace(/<(style|script)[\\s\\S]*?<\\/\\1>/gi, ' ')\n    .replace(/<br\\s*\\/?>/gi, '\\n')\n    .replace(/<\\/(p|div|li|tr|h[1-6])>/gi, '\\n')\n    .replace(/<[^>]+>/g, ' ')\n    .replace(/&nbsp;/g, ' ')\n    .replace(/&amp;/g, '&')\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/&quot;/g, '\"')\n    .replace(/&#39;/g, \"'\")\n    .replace(/[ \\t]+/g, ' ')\n    .replace(/\\n\\s*\\n\\s*\\n+/g, '\\n\\n')\n    .trim();\n}\n\n// Keep the newest message only: drop quoted history and forwarded chains.\nconst REPLY_HEADER = [\n  /^on\\b.*\\bwrote:?$/i, // On Mon, 28 Nov 2026, Jana <…> wrote:\n  /^am\\b.*\\bschrieb\\b.*:?$/i, // Am 28.11.2026 um 09:14 schrieb Jana <…>:\n  /^le\\b.*\\ba écrit\\s*:?$/i,\n  /^-{2,}\\s*(original message|ursprüngliche nachricht|forwarded message|weitergeleitete nachricht)\\s*-{2,}$/i,\n  /^(von|from):\\s.+/i,\n];\n\nfunction stripQuoted(text) {\n  const lines = String(text ?? '').replace(/\\r\\n?/g, '\\n').split('\\n');\n  const kept = [];\n  for (let i = 0; i < lines.length; i += 1) {\n    const line = lines[i].trim();\n    const joined = `${line} ${(lines[i + 1] ?? '').trim()}`.trim(); // attribution lines are often wrapped\n    const hasContent = kept.some((l) => l.trim());\n    if (hasContent && REPLY_HEADER.some((re) => re.test(line) || (/^(on|am)\\b/i.test(line) && re.test(joined)))) break;\n    if (line.startsWith('>')) continue;\n    kept.push(lines[i]);\n  }\n  return kept.join('\\n').replace(/\\n{3,}/g, '\\n\\n').trim();\n}\n\nconst results = [];\nfor (const item of $input.all()) {\n  const mail = item.json;\n  const headers = mail.headers ?? {};\n  const from = addresses(mail.from)[0] ?? { address: '', name: '' };\n  const skip = automatedReason(headers, from.address);\n  if (skip) continue; // not worth a classification\n\n  const recipients = [\n    ...addresses(mail.to).map((a) => a.address),\n    ...addresses(mail.cc).map((a) => a.address),\n    ...headerAddresses(headers, 'delivered-to'),\n    ...headerAddresses(headers, 'x-original-to'),\n  ];\n  const replyTo = addresses(mail.replyTo)[0]?.address ?? '';\n  const body = mail.text ? String(mail.text) : htmlToText(mail.html);\n\n  results.push({\n    json: {\n      message: {\n        message_id: `gmail:${mail.id}`,\n        source: 'gmail',\n        channel: 'email',\n        received_at: isoOrNow(mail.date),\n        from_name: from.name,\n        from_email: from.address,\n        reply_to: replyTo && replyTo !== from.address ? replyTo : '',\n        to: [...new Set(recipients)],\n        subject: clean(mail.subject),\n        text: truncate(stripQuoted(body), MAX_TEXT),\n        thread_id: String(mail.threadId ?? ''),\n        external_id: String(mail.id ?? ''),\n        form_id: '',\n        form_name: '',\n        fields: {},\n      },\n    },\n  });\n}\nreturn results;\n"
+      },
+      "id": "2b617c1c-0520-4a92-a80c-ce9f2bb25b94",
+      "name": "Normalize email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inbound",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1d0567eb-9ee0-406a-a75a-ed10387384f6",
+      "name": "Form webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "6f1d3c2a-8b54-4e0f-9c71-2d8e5a4b7f10"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Turns a webhook request into { accepted, status, response, message }.\n// Accepts Tally \"FORM_RESPONSE\" payloads and a small generic JSON format:\n//   { \"from_email\", \"from_name\"?, \"text\", \"subject\"?, \"channel\"?: \"form\" | \"email\",\n//     \"to\"?, \"form_id\"?, \"form_name\"?, \"fields\"?: {...}, \"id\"?, \"received_at\"? }\n// Requests must carry the header `X-Router-Token: <ROUTER_WEBHOOK_TOKEN>`\n// (or `?token=` in the URL) whenever ROUTER_WEBHOOK_TOKEN is set.\n// Shared: router settings.\n// Values come from environment variables: .env, passed in by docker compose,\n// read through $env. On an instance without env access, such as n8n Cloud,\n// put your values into SETTINGS_FALLBACK. It is used whenever a variable is\n// missing.\nconst SETTINGS_FALLBACK = {\n  ROUTER_SHEET_ID: '',\n  ROUTER_WEBHOOK_TOKEN: '',\n  TELEGRAM_CHAT_ID: '',\n  GMAIL_ADDRESS: '',\n  CLAUDE_MODEL_CLASSIFY: 'claude-opus-5-5',\n  CLAUDE_MODEL_DRAFT: 'claude-opus-5-5',\n  HOT_LEAD_SCORE: '70',\n  TEAM_LANGUAGE: 'English',\n  TIMEZONE: 'Europe/Berlin',\n};\n\nfunction readSetting(name) {\n  let value;\n  try {\n    value = $env[name];\n  } catch (error) {\n    value = undefined; // env access is blocked on this instance, use the fallback\n  }\n  if (value === undefined || value === null || String(value).trim() === '') {\n    return SETTINGS_FALLBACK[name] ?? '';\n  }\n  return String(value).trim();\n}\n\nfunction loadSettings({ requireSheet = true } = {}) {\n  const settings = {\n    sheetId: readSetting('ROUTER_SHEET_ID'),\n    telegramChatId: readSetting('TELEGRAM_CHAT_ID'),\n    gmailAddress: readSetting('GMAIL_ADDRESS'),\n    models: {\n      classify: readSetting('CLAUDE_MODEL_CLASSIFY'),\n      draft: readSetting('CLAUDE_MODEL_DRAFT'),\n    },\n    hotLeadScore: Number.parseInt(readSetting('HOT_LEAD_SCORE'), 10) || 70,\n    teamLanguage: readSetting('TEAM_LANGUAGE'),\n    timezone: readSetting('TIMEZONE'),\n  };\n  if (requireSheet && !settings.sheetId) {\n    throw new Error(\n      'ROUTER_SHEET_ID is not set. Run the \"Inbound Router · Setup\" workflow once, ' +\n        'put the spreadsheet id into .env and restart n8n (see the quick start in the README).',\n    );\n  }\n  return settings;\n}\n// Shared: text helpers.\nfunction clean(value) {\n  if (value === undefined || value === null) return '';\n  return String(value).replace(/\\s+/g, ' ').trim();\n}\n\nfunction truncate(value, max) {\n  const text = String(value ?? '');\n  return text.length > max ? `${text.slice(0, max - 1)}…` : text;\n}\n\nfunction escapeHtml(value) {\n  return String(value ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n}\n\n// Small, stable, non-cryptographic hash (FNV-1a, 32 bit) for ids.\nfunction shortHash(value) {\n  let hash = 0x811c9dc5;\n  const text = String(value ?? '');\n  for (let i = 0; i < text.length; i += 1) {\n    hash ^= text.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n}\n\nfunction isoOrNow(value) {\n  const date = value ? new Date(value) : new Date();\n  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();\n}\n\nconst MAX_TEXT = 12000;\n\nfunction sameSecret(a, b) {\n  const x = String(a ?? '');\n  const y = String(b ?? '');\n  let diff = x.length ^ y.length;\n  for (let i = 0; i < Math.max(x.length, y.length); i += 1) diff |= (x.charCodeAt(i) || 0) ^ (y.charCodeAt(i) || 0);\n  return diff === 0;\n}\n\n// Tally\nfunction tallyValue(field) {\n  const { value } = field;\n  if (value === null || value === undefined) return '';\n  if (Array.isArray(value)) {\n    const options = Array.isArray(field.options) ? field.options : [];\n    return value\n      .map((entry) => {\n        if (entry && typeof entry === 'object') return entry.name || entry.url || '';\n        const option = options.find((o) => o.id === entry);\n        return option ? option.text : String(entry);\n      })\n      .filter(Boolean)\n      .join(', ');\n  }\n  if (typeof value === 'object') return JSON.stringify(value);\n  return String(value).trim();\n}\n\nfunction tallyKey(label, type) {\n  const l = label.toLowerCase();\n  if (type === 'INPUT_EMAIL' || /e-?mail/.test(l)) return 'email';\n  if (type === 'INPUT_PHONE_NUMBER' || /(phone|telefon|handy|mobil)/.test(l)) return 'phone';\n  if (/(company|firma|unternehmen|organi[sz]ation|agentur|agency)/.test(l)) return 'company';\n  if (/(budget|preisrahmen|price range)/.test(l)) return 'budget';\n  if (type === 'INPUT_LINK' || /(website|webseite|url|link|app store|play store|domain)/.test(l)) return 'website';\n  if (/(last name|surname|nachname)/.test(l)) return 'last_name';\n  if (/(first name|vorname)/.test(l)) return 'first_name';\n  if (/(message|nachricht|anfrage|anliegen|beschreib|describe|details|how can we help|wie können wir|comment|kommentar|projekt|project)/.test(l)) return 'message';\n  if (/name/.test(l)) return 'name';\n  return '';\n}\n\nfunction fromTally(body) {\n  const data = body.data ?? {};\n  const found = {};\n  const fields = {};\n  for (const field of Array.isArray(data.fields) ? data.fields : []) {\n    if (typeof field.value === 'boolean' && field.type === 'CHECKBOXES') continue; // per-option duplicates\n    const label = clean(field.label || field.key);\n    const value = tallyValue(field);\n    if (!label || !value) continue;\n    const key = tallyKey(label, field.type);\n    if (key && !found[key]) {\n      found[key] = value;\n      if (['company', 'website', 'budget', 'phone'].includes(key)) fields[key] = value;\n    } else {\n      fields[label] = value;\n    }\n  }\n  const name = found.name || [found.first_name, found.last_name].filter(Boolean).join(' ');\n  const id = data.responseId || data.submissionId || body.eventId || shortHash(JSON.stringify(data));\n  return {\n    message_id: `tally:${id}`,\n    source: 'tally',\n    channel: 'form',\n    received_at: isoOrNow(data.createdAt || body.createdAt),\n    from_name: clean(name),\n    from_email: clean(found.email).toLowerCase(),\n    reply_to: '',\n    to: [],\n    subject: '',\n    text: truncate(String(found.message ?? '').trim(), MAX_TEXT),\n    thread_id: '',\n    external_id: String(id),\n    form_id: String(data.formId ?? ''),\n    form_name: clean(data.formName),\n    fields,\n  };\n}\n\n// Generic JSON\nfunction fromGeneric(body) {\n  const text = String(body.text ?? body.message ?? '').trim();\n  const fromEmail = clean(body.from_email ?? body.email).toLowerCase();\n  const fields = {};\n  for (const [key, value] of Object.entries(body.fields && typeof body.fields === 'object' ? body.fields : {})) {\n    if (value !== null && value !== undefined && String(value).trim()) fields[key] = clean(value);\n  }\n  const to = (Array.isArray(body.to) ? body.to : String(body.to ?? '').split(','))\n    .map((address) => clean(address).toLowerCase())\n    .filter(Boolean);\n  const id = clean(body.id) || shortHash(`${fromEmail}|${body.subject ?? ''}|${text}`);\n  return {\n    message_id: `webhook:${id}`,\n    source: 'webhook',\n    channel: body.channel === 'email' ? 'email' : 'form',\n    received_at: isoOrNow(body.received_at),\n    from_name: clean(body.from_name ?? body.name),\n    from_email: fromEmail,\n    reply_to: '',\n    to,\n    subject: clean(body.subject),\n    text: truncate(text, MAX_TEXT),\n    thread_id: '',\n    external_id: id,\n    form_id: clean(body.form_id),\n    form_name: clean(body.form_name),\n    fields,\n  };\n}\n\nfunction reject(status, error) {\n  return { json: { accepted: false, status, response: { ok: false, error } } };\n}\n\nconst expectedToken = readSetting('ROUTER_WEBHOOK_TOKEN');\nconst results = [];\nfor (const item of $input.all()) {\n  const request = item.json;\n  const headers = request.headers ?? {};\n  const given = headers['x-router-token'] ?? request.query?.token ?? '';\n  if (expectedToken && !sameSecret(given, expectedToken)) {\n    results.push(reject(401, 'invalid or missing X-Router-Token header'));\n    continue;\n  }\n\n  const body = request.body && typeof request.body === 'object' ? request.body : {};\n  let message;\n  if (body.eventType === 'FORM_RESPONSE' && body.data) message = fromTally(body);\n  else message = fromGeneric(body);\n\n  if (!message.text && !Object.keys(message.fields).length) {\n    results.push(reject(400, 'empty message: send \"text\" (generic format) or a Tally FORM_RESPONSE'));\n    continue;\n  }\n  results.push({\n    json: {\n      accepted: true,\n      status: 202,\n      response: { ok: true, id: message.message_id },\n      message,\n    },\n  });\n}\nreturn results;\n"
+      },
+      "id": "349a958e-470d-4072-a6e1-35dbf0a940f6",
+      "name": "Check token & normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.response) }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "554a316f-8e08-4de0-a038-924e82dec384",
+      "name": "Respond to sender",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "1bbae3e0-9aac-457a-a570-8e6fc1bcd0a4",
+              "leftValue": "={{ $json.accepted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "id": "c1106de8-fb6b-4e21-a819-3a82416d20a0",
+      "name": "Accepted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "routerProcess001",
+          "cachedResultName": "Inbound Router · Process message"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "5e3eb0d6-de98-440d-a05e-750ecc829868",
+      "name": "Process each message",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        960,
+        120
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "New email": {
+      "main": [
+        [
+          {
+            "node": "Normalize email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize email": {
+      "main": [
+        [
+          {
+            "node": "Process each message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form webhook": {
+      "main": [
+        [
+          {
+            "node": "Check token & normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check token & normalize": {
+      "main": [
+        [
+          {
+            "node": "Respond to sender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to sender": {
+      "main": [
+        [
+          {
+            "node": "Accepted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accepted?": {
+      "main": [
+        [
+          {
+            "node": "Process each message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "routerErrors0001",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
