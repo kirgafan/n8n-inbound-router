@@ -1,8 +1,10 @@
 // Shared by scripts/build.mjs and the tests: builds every workflow in memory.
 import intake from '../../src/workflows/intake.mjs';
+import processMessage from '../../src/workflows/process.mjs';
 
 export const WORKFLOWS = [
   ['01-intake.json', intake],
+  ['02-process-message.json', processMessage],
 ];
 
 export function buildAll() {
