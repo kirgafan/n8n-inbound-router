@@ -1,0 +1,228 @@
+{
+  "id": "routerDigest0001",
+  "name": "Inbound Router · Daily digest",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily digest\nRuns every day at 08:00 in the instance timezone (`TIMEZONE` in `.env`). It reads the Inbox tab and posts the last 24 hours to Telegram: counts per brand and type, hot leads, urgent support and rows still in status `new`.\n\nTo change the time, edit the trigger node.",
+        "width": 560,
+        "height": 220,
+        "color": 5
+      },
+      "id": "4deabfb9-85fa-4aff-a847-e406caed7351",
+      "name": "Note · digest",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "9d980305-85a3-4bd9-a74b-d6f264d23397",
+      "name": "Every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Starts the context of a run: the inbound message (when there is one) plus\n// the router settings from .env via $env. Webhook bookkeeping is left behind.\n// Shared: router settings.\n// Values come from environment variables: .env, passed in by docker compose,\n// read through $env. On an instance without env access, such as n8n Cloud,\n// put your values into SETTINGS_FALLBACK. It is used whenever a variable is\n// missing.\nconst SETTINGS_FALLBACK = {\n  ROUTER_SHEET_ID: '',\n  ROUTER_WEBHOOK_TOKEN: '',\n  TELEGRAM_CHAT_ID: '',\n  GMAIL_ADDRESS: '',\n  CLAUDE_MODEL_CLASSIFY: 'claude-opus-5-5',\n  CLAUDE_MODEL_DRAFT: 'claude-opus-5-5',\n  HOT_LEAD_SCORE: '70',\n  TEAM_LANGUAGE: 'English',\n  TIMEZONE: 'Europe/Berlin',\n};\n\nfunction readSetting(name) {\n  let value;\n  try {\n    value = $env[name];\n  } catch (error) {\n    value = undefined; // env access is blocked on this instance, use the fallback\n  }\n  if (value === undefined || value === null || String(value).trim() === '') {\n    return SETTINGS_FALLBACK[name] ?? '';\n  }\n  return String(value).trim();\n}\n\nfunction loadSettings({ requireSheet = true } = {}) {\n  const settings = {\n    sheetId: readSetting('ROUTER_SHEET_ID'),\n    telegramChatId: readSetting('TELEGRAM_CHAT_ID'),\n    gmailAddress: readSetting('GMAIL_ADDRESS'),\n    models: {\n      classify: readSetting('CLAUDE_MODEL_CLASSIFY'),\n      draft: readSetting('CLAUDE_MODEL_DRAFT'),\n    },\n    hotLeadScore: Number.parseInt(readSetting('HOT_LEAD_SCORE'), 10) || 70,\n    teamLanguage: readSetting('TEAM_LANGUAGE'),\n    timezone: readSetting('TIMEZONE'),\n  };\n  if (requireSheet && !settings.sheetId) {\n    throw new Error(\n      'ROUTER_SHEET_ID is not set. Run the \"Inbound Router · Setup\" workflow once, ' +\n        'put the spreadsheet id into .env and restart n8n (see the quick start in the README).',\n    );\n  }\n  return settings;\n}\n\nconst settings = loadSettings({ requireSheet: true });\nreturn $input.all().map((item) => ({\n  json: item.json.message ? { message: item.json.message, settings } : { settings },\n}));\n"
+      },
+      "id": "da131b20-759d-47b5-aa8e-2b191a1b4111",
+      "name": "Load settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.settings.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Brands"
+        },
+        "options": {}
+      },
+      "id": "ec2d4793-7bc9-4bd7-ac82-879a110003bf",
+      "name": "Read brands",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rtrSheets0000001",
+          "name": "Google Sheets · Inbound Router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load settings').first().json.settings.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Inbox"
+        },
+        "options": {}
+      },
+      "id": "8ad26bcc-e6da-4244-a378-d557a4b3d1a4",
+      "name": "Read CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rtrSheets0000001",
+          "name": "Google Sheets · Inbound Router"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Daily digest: what came in during the last 24 hours, per brand and type,\n// plus hot leads and the backlog of rows still in status \"new\".\n// Shared: text helpers.\nfunction clean(value) {\n  if (value === undefined || value === null) return '';\n  return String(value).replace(/\\s+/g, ' ').trim();\n}\n\nfunction truncate(value, max) {\n  const text = String(value ?? '');\n  return text.length > max ? `${text.slice(0, max - 1)}…` : text;\n}\n\nfunction escapeHtml(value) {\n  return String(value ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n}\n\n// Small, stable, non-cryptographic hash (FNV-1a, 32 bit) for ids.\nfunction shortHash(value) {\n  let hash = 0x811c9dc5;\n  const text = String(value ?? '');\n  for (let i = 0; i < text.length; i += 1) {\n    hash ^= text.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n}\n\nfunction isoOrNow(value) {\n  const date = value ? new Date(value) : new Date();\n  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();\n}\n\nconst { settings } = $('Load settings').first().json;\nif (!settings.telegramChatId) throw new Error('TELEGRAM_CHAT_ID is not set, so there is nowhere to send the digest.');\n\nconst brandNames = {};\nfor (const item of $('Read brands').all()) {\n  if (item.json.brand_id) brandNames[item.json.brand_id] = item.json.name || item.json.brand_id;\n}\nconst rows = $input.all().map((item) => item.json).filter((row) => row && row.message_id);\n\nconst now = new Date();\nconst since = new Date(now.getTime() - 24 * 60 * 60 * 1000);\nconst time = (row) => new Date(row.received_at).getTime();\nconst isTrue = (value) => value === true || /^(true|yes|1)$/i.test(String(value));\n\nconst recent = rows.filter((row) => time(row) >= since.getTime() && time(row) <= now.getTime() + 5 * 60 * 1000);\nconst backlog = rows.filter((row) => String(row.status).toLowerCase() === 'new' && time(row) < since.getTime());\n\nconst TYPES = [\n  ['lead', 'lead', 'leads'],\n  ['support', 'support', 'support'],\n  ['partnership', 'partnership', 'partnerships'],\n  ['spam', 'spam', 'spam'],\n  ['other', 'other', 'other'],\n];\nconst byBrand = {};\nfor (const row of recent) {\n  const key = row.brand || 'unknown';\n  byBrand[key] ??= { total: 0, hot: 0 };\n  byBrand[key].total += 1;\n  byBrand[key][row.type] = (byBrand[key][row.type] ?? 0) + 1;\n  if (isTrue(row.hot)) byBrand[key].hot += 1;\n}\n\nconst dateLabel = new Intl.DateTimeFormat('en-GB', {\n  weekday: 'short',\n  day: 'numeric',\n  month: 'short',\n  timeZone: settings.timezone || 'Europe/Berlin',\n}).format(now);\n\nconst hotLeads = recent\n  .filter((row) => isTrue(row.hot))\n  .sort((a, b) => Number(b.lead_score) - Number(a.lead_score));\nconst urgent = recent.filter((row) => row.type === 'support' && row.urgency === 'high');\n\nconst lines = [`📬 <b>Inbound digest</b> · last 24 h · ${escapeHtml(dateLabel)}`];\nif (!recent.length) {\n  lines.push('', 'No new messages.');\n} else {\n  lines.push(`<b>${recent.length}</b> new · 🔥 ${hotLeads.length} hot · 🚨 ${urgent.length} urgent`, '');\n  const brandKeys = Object.keys(byBrand).sort((a, b) => byBrand[b].total - byBrand[a].total);\n  for (const key of brandKeys) {\n    const stats = byBrand[key];\n    const parts = TYPES.filter(([type]) => stats[type]).map(([type, one, many]) => {\n      const hot = type === 'lead' && stats.hot ? ` (${stats.hot} 🔥)` : '';\n      return `${stats[type]} ${stats[type] === 1 ? one : many}${hot}`;\n    });\n    lines.push(`<b>${escapeHtml(brandNames[key] || key)}</b> - ${stats.total}: ${parts.join(' · ')}`);\n  }\n  if (hotLeads.length) {\n    lines.push('', '🔥 <b>Hot leads</b>');\n    for (const row of hotLeads.slice(0, 8)) {\n      const who = row.company || row.from_name || row.from_email;\n      lines.push(\n        `• ${escapeHtml(brandNames[row.brand] || row.brand)} · ${escapeHtml(who)} - ${escapeHtml(truncate(row.summary, 140))} (${row.lead_score})`,\n      );\n    }\n  }\n  if (urgent.length) {\n    lines.push('', '🚨 <b>Urgent support</b>');\n    for (const row of urgent.slice(0, 5)) {\n      lines.push(`• ${escapeHtml(brandNames[row.brand] || row.brand)} - ${escapeHtml(truncate(row.summary, 140))}`);\n    }\n  }\n}\nif (backlog.length) lines.push('', `⏳ ${backlog.length} older message(s) still in status \"new\".`);\n\nreturn [{ json: { chat_id: settings.telegramChatId, text: truncate(lines.join('\\n'), 4000) } }];\n"
+      },
+      "id": "addc6efd-744e-4bdc-a586-de96f1adbba4",
+      "name": "Build digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "06b6aabd-4bd1-4ebd-aa39-0e1a7b8bbdf3",
+      "name": "Send digest",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "rtrTelegram00001",
+          "name": "Telegram · Inbound Router"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Load settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load settings": {
+      "main": [
+        [
+          {
+            "node": "Read brands",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read brands": {
+      "main": [
+        [
+          {
+            "node": "Read CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CRM": {
+      "main": [
+        [
+          {
+            "node": "Build digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build digest": {
+      "main": [
+        [
+          {
+            "node": "Send digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "routerErrors0001"
+  },
+  "pinData": {},
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
