@@ -2,11 +2,13 @@
 import intake from '../../src/workflows/intake.mjs';
 import processMessage from '../../src/workflows/process.mjs';
 import digest from '../../src/workflows/digest.mjs';
+import errors from '../../src/workflows/errors.mjs';
 
 export const WORKFLOWS = [
   ['01-intake.json', intake],
   ['02-process-message.json', processMessage],
   ['03-daily-digest.json', digest],
+  ['04-error-alerts.json', errors],
 ];
 
 export function buildAll() {
