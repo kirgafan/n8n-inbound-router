@@ -1,0 +1,346 @@
+{
+  "id": "routerSetup00001",
+  "name": "Inbound Router · Setup (run once)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Setup (run once)\n1. Connect the Google credentials (Sheets, Docs).\n2. Click Execute workflow.\n3. Copy `spreadsheet_id` from the last node into `.env` as `ROUTER_SHEET_ID`, then run `docker compose up -d`.\n\nThe knowledge base comes from `knowledge-base/*.md`, which is mounted into the container. Every run creates a new spreadsheet.",
+        "width": 560,
+        "height": 260,
+        "color": 4
+      },
+      "id": "8f19dba2-8048-44ed-a44b-a976088b95a7",
+      "name": "Note · setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "38bb2e45-41e4-4042-a883-517805025b60",
+      "name": "Run setup",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "create",
+        "title": "Inbound Router CRM",
+        "sheetsUi": {
+          "sheetValues": [
+            {
+              "title": "Inbox"
+            },
+            {
+              "title": "Brands"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7d986420-44ea-4cc1-a117-277f182c4b37",
+      "name": "Create CRM spreadsheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rtrSheets0000001",
+          "name": "Google Sheets · Inbound Router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/home/node/.n8n-files/knowledge-base/*.md",
+        "options": {}
+      },
+      "id": "39744f1b-3f48-42fe-a2df-bc57b8ba45d2",
+      "name": "Read knowledge base files",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "binaryPropertyName": "data",
+        "destinationKey": "data",
+        "options": {
+          "keepSource": "both"
+        }
+      },
+      "id": "cb25e521-7159-40a6-a305-2387301d84c3",
+      "name": "Extract text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Prepares one Google Doc per brand from the knowledge-base/<brand_id>.md files.\n// from config/brands.json\nconst BRANDS = [\n  {\n    \"brand_id\": \"noctaro\",\n    \"name\": \"Noctaro\",\n    \"description\": \"Sleep & focus app for iOS and Android (free tier + Noctaro Plus subscription) and Noctaro for Teams, a per-seat corporate wellbeing plan.\",\n    \"inbound_addresses\": [\n      \"hello@noctaro.example\",\n      \"teams@noctaro.example\",\n      \"+noctaro\"\n    ],\n    \"form_ids\": [\n      \"nQx7Lp\"\n    ],\n    \"reply_tone\": \"Friendly, light and encouraging; short sentences. In German always use \\\"du\\\".\",\n    \"signature\": \"English: Lena from the Noctaro team\\nGerman: Lena vom Noctaro-Team\",\n    \"booking_url\": \"https://noctaro.example/demo\"\n  },\n  {\n    \"brand_id\": \"mokkatal\",\n    \"name\": \"Mokkatal Coffee Roasters\",\n    \"description\": \"Specialty coffee roastery and online shop in Hamburg: beans, drip bags, coffee subscriptions and brewing gear; wholesale for cafés and offices.\",\n    \"inbound_addresses\": [\n      \"shop@mokkatal.example\",\n      \"wholesale@mokkatal.example\",\n      \"+mokkatal\"\n    ],\n    \"form_ids\": [\n      \"mK3wHs\"\n    ],\n    \"reply_tone\": \"Warm, crafty and down to earth. In German always use \\\"du\\\".\",\n    \"signature\": \"English: Jonas & the Mokkatal crew\\nGerman: Jonas & die Mokkatal-Crew\",\n    \"booking_url\": \"https://mokkatal.example/wholesale\"\n  },\n  {\n    \"brand_id\": \"pixelfaehre\",\n    \"name\": \"Pixelfähre Studio\",\n    \"description\": \"Digital agency in Leipzig: websites, web apps, iOS/Android apps and UX design; projects from €15k; white-label partnerships with other agencies.\",\n    \"inbound_addresses\": [\n      \"hello@pixelfaehre.example\",\n      \"partners@pixelfaehre.example\",\n      \"+pixelfaehre\"\n    ],\n    \"form_ids\": [\n      \"pF9rJq\"\n    ],\n    \"reply_tone\": \"Professional, calm and precise; no hype. In German always use \\\"Sie\\\".\",\n    \"signature\": \"Mara Lindqvist\\nPixelfähre Studio\",\n    \"booking_url\": \"https://pixelfaehre.example/call\"\n  }\n];\n\nconst results = [];\nfor (const item of $input.all()) {\n  const fileName = item.binary?.data?.fileName || item.json.fileName || '';\n  const brandId = fileName.replace(/\\.md$/i, '');\n  const brand = BRANDS.find((candidate) => candidate.brand_id === brandId);\n  if (!brand) continue; // a file that does not belong to a configured brand\n  results.push({\n    json: {\n      brand_id: brandId,\n      title: `${brand.name} knowledge base (Inbound Router)`,\n      text: String(item.json.data ?? '').trim(),\n    },\n  });\n}\nif (!results.length) {\n  throw new Error('No knowledge-base/<brand_id>.md file matches a brand in config/brands.json.');\n}\nreturn results;\n"
+      },
+      "id": "505ac629-2665-4c6f-a19a-1b5cee5805a2",
+      "name": "Prepare FAQ docs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "driveId": "myDrive",
+        "folderId": "default",
+        "title": "={{ $json.title }}"
+      },
+      "id": "5a711535-afe5-431c-a286-647ae882ee87",
+      "name": "Create FAQ doc",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "rtrDocs000000001",
+          "name": "Google Docs · Inbound Router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "={{ $json.id }}",
+        "simple": true,
+        "actionsUi": {
+          "actionFields": [
+            {
+              "object": "text",
+              "action": "insert",
+              "locationChoice": "endOfSegmentLocation",
+              "text": "={{ $('Prepare FAQ docs').all().find((doc) => doc.json.title === $json.name).json.text }}"
+            }
+          ]
+        }
+      },
+      "id": "d550afbc-080e-4bf5-ad32-b4c38949fdc6",
+      "name": "Write FAQ text",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "rtrDocs000000001",
+          "name": "Google Docs · Inbound Router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Rows for the \"Brands\" tab: config/brands.json + the ids of the new FAQ docs.\n// from config/brands.json\nconst BRANDS = [\n  {\n    \"brand_id\": \"noctaro\",\n    \"name\": \"Noctaro\",\n    \"description\": \"Sleep & focus app for iOS and Android (free tier + Noctaro Plus subscription) and Noctaro for Teams, a per-seat corporate wellbeing plan.\",\n    \"inbound_addresses\": [\n      \"hello@noctaro.example\",\n      \"teams@noctaro.example\",\n      \"+noctaro\"\n    ],\n    \"form_ids\": [\n      \"nQx7Lp\"\n    ],\n    \"reply_tone\": \"Friendly, light and encouraging; short sentences. In German always use \\\"du\\\".\",\n    \"signature\": \"English: Lena from the Noctaro team\\nGerman: Lena vom Noctaro-Team\",\n    \"booking_url\": \"https://noctaro.example/demo\"\n  },\n  {\n    \"brand_id\": \"mokkatal\",\n    \"name\": \"Mokkatal Coffee Roasters\",\n    \"description\": \"Specialty coffee roastery and online shop in Hamburg: beans, drip bags, coffee subscriptions and brewing gear; wholesale for cafés and offices.\",\n    \"inbound_addresses\": [\n      \"shop@mokkatal.example\",\n      \"wholesale@mokkatal.example\",\n      \"+mokkatal\"\n    ],\n    \"form_ids\": [\n      \"mK3wHs\"\n    ],\n    \"reply_tone\": \"Warm, crafty and down to earth. In German always use \\\"du\\\".\",\n    \"signature\": \"English: Jonas & the Mokkatal crew\\nGerman: Jonas & die Mokkatal-Crew\",\n    \"booking_url\": \"https://mokkatal.example/wholesale\"\n  },\n  {\n    \"brand_id\": \"pixelfaehre\",\n    \"name\": \"Pixelfähre Studio\",\n    \"description\": \"Digital agency in Leipzig: websites, web apps, iOS/Android apps and UX design; projects from €15k; white-label partnerships with other agencies.\",\n    \"inbound_addresses\": [\n      \"hello@pixelfaehre.example\",\n      \"partners@pixelfaehre.example\",\n      \"+pixelfaehre\"\n    ],\n    \"form_ids\": [\n      \"pF9rJq\"\n    ],\n    \"reply_tone\": \"Professional, calm and precise; no hype. In German always use \\\"Sie\\\".\",\n    \"signature\": \"Mara Lindqvist\\nPixelfähre Studio\",\n    \"booking_url\": \"https://pixelfaehre.example/call\"\n  }\n];\n\nconst docs = {};\nfor (const item of $('Prepare FAQ docs').all()) {\n  const created = $('Create FAQ doc').all().find((doc) => doc.json.name === item.json.title);\n  if (created) docs[item.json.brand_id] = `https://docs.google.com/document/d/${created.json.id}/edit`;\n}\n\nreturn BRANDS.map((brand) => ({\n  json: {\n    brand_id: brand.brand_id,\n    name: brand.name,\n    active: true,\n    description: brand.description,\n    inbound_addresses: brand.inbound_addresses.join(', '),\n    form_ids: brand.form_ids.join(', '),\n    faq_doc: docs[brand.brand_id] || '',\n    reply_tone: brand.reply_tone,\n    signature: brand.signature,\n    booking_url: brand.booking_url,\n  },\n}));\n"
+      },
+      "id": "475041d9-c8ef-40d4-ab43-0d6cb83d7ad5",
+      "name": "Build brand rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create CRM spreadsheet').first().json.spreadsheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Brands"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "0308024c-1ab8-4d7c-a798-dccd594a7d7e",
+      "name": "Write Brands tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1760,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rtrSheets0000001",
+          "name": "Google Sheets · Inbound Router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Final output of the setup run: what to put into .env next.\nconst sheet = $('Create CRM spreadsheet').first().json;\nconst docs = $('Build brand rows').all().map((item) => `${item.json.brand_id}: ${item.json.faq_doc || '(no doc)'}`);\n\nreturn [\n  {\n    json: {\n      spreadsheet_id: sheet.spreadsheetId,\n      spreadsheet_url: sheet.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${sheet.spreadsheetId}/edit`,\n      faq_docs: docs,\n      next_step: `Add ROUTER_SHEET_ID=${sheet.spreadsheetId} to .env, then run: docker compose up -d`,\n    },\n  },\n];\n"
+      },
+      "id": "615518e8-f4f6-4066-aaa2-8982ffadc843",
+      "name": "Setup result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Run setup": {
+      "main": [
+        [
+          {
+            "node": "Create CRM spreadsheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create CRM spreadsheet": {
+      "main": [
+        [
+          {
+            "node": "Read knowledge base files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read knowledge base files": {
+      "main": [
+        [
+          {
+            "node": "Extract text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract text": {
+      "main": [
+        [
+          {
+            "node": "Prepare FAQ docs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare FAQ docs": {
+      "main": [
+        [
+          {
+            "node": "Create FAQ doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create FAQ doc": {
+      "main": [
+        [
+          {
+            "node": "Write FAQ text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write FAQ text": {
+      "main": [
+        [
+          {
+            "node": "Build brand rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build brand rows": {
+      "main": [
+        [
+          {
+            "node": "Write Brands tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Brands tab": {
+      "main": [
+        [
+          {
+            "node": "Setup result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
