@@ -1,6 +1,6 @@
 {
   "name": "n8n-inbound-router",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "AI inbound router for multi-brand teams: n8n + Claude triage emails and form leads, draft replies in Gmail, log a mini-CRM in Google Sheets and alert on Telegram.",
   "private": true,
   "type": "module",
@@ -11,6 +11,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs --check",
-    "test": "node --test \"test/**/*.test.mjs\""
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "provision": "node scripts/provision.mjs",
+    "simulate": "node scripts/simulate.mjs",
+    "eval": "node scripts/eval.mjs"
   }
 }
