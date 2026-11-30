@@ -45,21 +45,23 @@ const fixtures = JSON.parse(readFileSync(join(ROOT, 'fixtures', 'messages.json')
 );
 
 async function classify(fixture) {
+  // The webhook code rejects requests without a token, so the eval brings its own.
   const request = {
-    headers: {},
+    headers: { 'x-router-token': 'eval' },
     query: {},
     body: { ...fixture, id: fixture.id, to: fixture.to ?? '', expected: undefined },
   };
-  const [normalized] = json(await runCode('intake/normalize-webhook.js', { input: [request] }));
+  const [normalized] = json(
+    await runCode('intake/normalize-webhook.js', { input: [request], env: { ROUTER_WEBHOOK_TOKEN: 'eval' } }),
+  );
+  if (!normalized.accepted) throw new Error(`fixture rejected: ${normalized.response.error}`);
   const [context] = json(
     await runCode('shared/load-settings.js', {
       input: [{ message: normalized.message }],
       env: { ...env, ROUTER_SHEET_ID: 'eval', CLAUDE_MODEL_CLASSIFY: model },
     }),
   );
-  const matched = json(
-    await runCode('process/match-brand.js', { input: brandRows, nodes: { 'Skip if already processed': [context] } }),
-  );
+  const matched = json(await runCode('process/match-brand.js', { input: [{ ...context, brand_rows: brandRows }] }));
   const built = json(await runCode('process/build-classify-request.js', { input: matched }));
   const { headers, body } = built[0].anthropic;
 
@@ -70,13 +72,22 @@ async function classify(fixture) {
     body: JSON.stringify(body),
   });
   const reply = await response.json();
+  const ms = Date.now() - started;
+  if (!response.ok) {
+    // A failed call is an error to report, not a classification to score.
+    const detail = reply.error ? `${reply.error.type ?? 'error'}: ${reply.error.message ?? ''}` : 'request failed';
+    return { fixture, error: new Error(`HTTP ${response.status} ${detail}`.trim()), ms };
+  }
   const [parsed] = json(
     await runCode('process/parse-classification.js', {
-      input: [response.ok ? reply : { error: reply.error ?? { message: `HTTP ${response.status}` } }],
+      input: [reply],
       nodes: { 'Build classify request': built },
     }),
   );
-  return { fixture, result: parsed.classification, usage: reply.usage, ms: Date.now() - started };
+  if (!parsed.classification.ai_ok) {
+    return { fixture, error: new Error(parsed.classification.reason), usage: reply.usage, ms };
+  }
+  return { fixture, result: parsed.classification, usage: reply.usage, ms };
 }
 
 async function pool(items, worker) {
@@ -122,12 +133,18 @@ for (const { fixture, result, usage, ms, error } of results) {
 }
 
 const scored = results.length - errors;
-console.log('\nAccuracy');
-for (const field of FIELDS) {
-  const pct = scored ? Math.round((hits[field] / scored) * 100) : 0;
-  console.log(`  ${field.padEnd(9)} ${String(hits[field]).padStart(2)}/${scored}  ${String(pct).padStart(3)}%`);
+if (scored) {
+  console.log('\nAccuracy');
+  for (const field of FIELDS) {
+    const pct = Math.round((hits[field] / scored) * 100);
+    console.log(`  ${field.padEnd(9)} ${String(hits[field]).padStart(2)}/${scored}  ${String(pct).padStart(3)}%`);
+  }
+} else {
+  console.log('\nNo successful classifications to score.');
 }
 const [priceIn, priceOut] = PRICES[model] ?? [0, 0];
 const cost = (inputTokens * priceIn + outputTokens * priceOut) / 1e6;
 console.log(`\nTokens: ${inputTokens} in / ${outputTokens} out${priceIn ? ` · about $${cost.toFixed(4)} total` : ''}`);
-if (errors) process.exit(1);
+// exitCode instead of process.exit(): open fetch sockets still need to close,
+// and exiting early trips a libuv assertion on Windows.
+if (errors) process.exitCode = 1;

@@ -25,9 +25,10 @@ function accessor(list) {
  * @param {object} opts.nodes     outputs of earlier nodes: { 'Node name': [items] }
  * @param {object} opts.env       environment variables visible through $env
  * @param {boolean} opts.blockEnv simulate N8N_BLOCK_ENV_ACCESS_IN_NODE=true
+ * @param {object} opts.staticData workflow static data, mutated in place like in n8n
  * @returns {Promise<Array<{json: object}>>}
  */
-export async function runCode(file, { input = [], nodes = {}, env = {}, blockEnv = false } = {}) {
+export async function runCode(file, { input = [], nodes = {}, env = {}, blockEnv = false, staticData = {} } = {}) {
   const $input = accessor(input);
   const $ = (name) => {
     if (!(name in nodes)) throw new Error(`Code references node "${name}" which the caller did not provide`);
@@ -36,8 +37,9 @@ export async function runCode(file, { input = [], nodes = {}, env = {}, blockEnv
   const $env = blockEnv
     ? new Proxy({}, { get: () => { throw new Error('access to env vars denied'); } })
     : { ...env };
-  const run = new AsyncFunction('$input', '$', '$env', assembleCode(file));
-  const output = await run($input, $, $env);
+  const $getWorkflowStaticData = () => staticData;
+  const run = new AsyncFunction('$input', '$', '$env', '$getWorkflowStaticData', assembleCode(file));
+  const output = await run($input, $, $env, $getWorkflowStaticData);
   if (!Array.isArray(output)) throw new Error(`${file} must return an array of items`);
   return output;
 }

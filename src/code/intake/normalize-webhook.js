@@ -3,7 +3,8 @@
 //   { "from_email", "from_name"?, "text", "subject"?, "channel"?: "form" | "email",
 //     "to"?, "form_id"?, "form_name"?, "fields"?: {...}, "id"?, "received_at"? }
 // Requests must carry the header `X-Router-Token: <ROUTER_WEBHOOK_TOKEN>`
-// (or `?token=` in the URL) whenever ROUTER_WEBHOOK_TOKEN is set.
+// (or `?token=` in the URL). Without a configured token every request is
+// rejected, so a forgotten setting can't leave the webhook open.
 // @include lib/settings.js
 // @include lib/text.js
 
@@ -99,12 +100,16 @@ function fromGeneric(body) {
   const to = (Array.isArray(body.to) ? body.to : String(body.to ?? '').split(','))
     .map((address) => clean(address).toLowerCase())
     .filter(Boolean);
-  const id = clean(body.id) || shortHash(`${fromEmail}|${body.subject ?? ''}|${text}`);
+  // `id` is the sender's idempotency key. Without it, the content and the
+  // time make the id, so a repeated or fields-only submission is a new
+  // message instead of being skipped as a duplicate.
+  const receivedAt = isoOrNow(body.received_at);
+  const id = clean(body.id) || `${shortHash(JSON.stringify([fromEmail, body.subject ?? '', text, fields]))}-${Date.parse(receivedAt).toString(36)}`;
   return {
     message_id: `webhook:${id}`,
     source: 'webhook',
     channel: body.channel === 'email' ? 'email' : 'form',
-    received_at: isoOrNow(body.received_at),
+    received_at: receivedAt,
     from_name: clean(body.from_name ?? body.name),
     from_email: fromEmail,
     reply_to: '',
@@ -129,7 +134,11 @@ for (const item of $input.all()) {
   const request = item.json;
   const headers = request.headers ?? {};
   const given = headers['x-router-token'] ?? request.query?.token ?? '';
-  if (expectedToken && !sameSecret(given, expectedToken)) {
+  if (!expectedToken) {
+    results.push(reject(503, 'webhook is not configured: set ROUTER_WEBHOOK_TOKEN on the server'));
+    continue;
+  }
+  if (!sameSecret(given, expectedToken)) {
     results.push(reject(401, 'invalid or missing X-Router-Token header'));
     continue;
   }

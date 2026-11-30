@@ -43,7 +43,7 @@ flowchart LR
   NW --> P
   subgraph P["Process message (one execution per message)"]
     direction LR
-    D{"Already in CRM?"} -- no --> B["Match brand<br/>address, alias, form id"]
+    D{"Seen this id before?"} -- no --> B["Match brand<br/>address, alias, form id"]
     B --> C["Claude: triage<br/>structured JSON"]
     C --> Q{"lead, support or<br/>partnership?"}
     Q -- yes --> F["Brand FAQ<br/>Google Doc"]
@@ -133,12 +133,12 @@ npm run provision -- --publish
 npm run simulate              # sends the 20 demo messages in fixtures/messages.json to the webhook
 ```
 
-Then watch the executions in n8n, the Inbox tab filling up, the drafts in Gmail and the alerts in Telegram. `npm run simulate -- --only noctaro-double-charge-angry` sends a single message, and `--fresh` sends messages again that are already in the CRM.
+The simulator sends one message every 3 seconds, so a full run takes about a minute. Then watch the executions in n8n, the Inbox tab filling up, the drafts in Gmail and the alerts in Telegram. `npm run simulate -- --only noctaro-double-charge-angry` sends a single message, and `--fresh` sends messages again that the router has already seen.
 
 ### Connect real inboxes and forms
 
 - Gmail: the trigger reads the inbox of the connected account, so forward each brand address to it. For a demo, plus-aliases are enough: mail to `you+noctaro@gmail.com` arrives at `you@gmail.com` and is routed to Noctaro, because `+noctaro` is already in the Brands tab.
-- Tally: in the form, open Integrations > Webhooks, enter `https://<your-n8n>/webhook/inbound` and add the HTTP header `X-Router-Token: <ROUTER_WEBHOOK_TOKEN>`. Put the form id into the brand's `form_ids`. When n8n runs on your own machine, `docker compose --profile tunnel up -d` starts a tunnel and `docker compose logs tunnel` prints its public `https://<random>.trycloudflare.com` address. Set that address as `WEBHOOK_URL` as well.
+- Tally: in the form, open Integrations > Webhooks, enter `https://<your-n8n>/webhook/inbound` and add the HTTP header `X-Router-Token: <ROUTER_WEBHOOK_TOKEN>`. Put the form id into the brand's `form_ids`. When n8n runs on your own machine, `docker compose --profile tunnel up -d` starts a tunnel and `docker compose logs tunnel` prints its public `https://<random>.trycloudflare.com` address. Set that address as `WEBHOOK_URL` as well. The tunnel makes the whole n8n instance reachable, still behind your login, so use it for testing and a real domain for production.
 - Any other form: POST JSON with the same header.
 
 ```json
@@ -153,7 +153,7 @@ Then watch the executions in n8n, the Inbox tab filling up, the drafts in Gmail 
 }
 ```
 
-The optional fields are `subject`, `to` (an address string or a list, used for brand routing), `id` (an idempotency key) and `received_at`.
+The optional fields are `subject`, `to` (an address string or a list, used for brand routing), `id` and `received_at`. Requests with the same `id` are processed once. Without an `id`, the content and `received_at` form the key, so a later submission with the same text still counts as a new message.
 
 ## Configuration
 
@@ -162,8 +162,8 @@ All settings live in `.env`. The secrets are only used by `npm run provision`, w
 | Variable | Default | Meaning |
 |---|---|---|
 | `ROUTER_SHEET_ID` | (empty) | The CRM spreadsheet, printed by the Setup workflow. |
-| `TELEGRAM_CHAT_ID` | (empty) | Where alerts and the digest go. Leave it empty to turn alerts off. |
-| `ROUTER_WEBHOOK_TOKEN` | (empty) | Required `X-Router-Token` header (or `?token=`) for the form webhook. When it is empty, the webhook accepts every request. |
+| `TELEGRAM_CHAT_ID` | (empty) | Where alerts and the digest go. Leave it empty to turn both off; the Telegram credential is still needed to publish the workflows. |
+| `ROUTER_WEBHOOK_TOKEN` | (empty) | Required `X-Router-Token` header (or `?token=`) for the form webhook. While it is empty, the webhook rejects every request. |
 | `CLAUDE_MODEL_CLASSIFY` | `claude-opus-5-5` | Model for triage and extraction. |
 | `CLAUDE_MODEL_DRAFT` | `claude-opus-5-5` | Model for reply drafts. |
 | `HOT_LEAD_SCORE` | `70` | Lead score from which a lead counts as hot and triggers an alert. |
@@ -203,11 +203,12 @@ These are rough estimates. They assume about 2k tokens per triage and 5k per dra
 ## Reliability and safety
 
 - The router never sends email. Replies stay in Gmail as drafts.
-- Message text is treated as untrusted. It goes to Claude inside `<message>` tags with an instruction to treat it as data, and the model can only fill a fixed JSON schema, so the text of an email cannot trigger an action.
+- Message text is treated as untrusted. It goes to Claude inside `<message>` tags with an instruction to treat it as data, and angle brackets from the sender are escaped, so the text cannot close the tag. The model can only fill a fixed JSON schema: an email cannot trigger an action, and at most it can try to sway its own classification, which a person sees together with the draft.
 - If Claude, the FAQ doc or Gmail fails, the message is still written to the CRM and flagged `needs_human`, and Telegram says so. Failed executions report themselves through the error workflow.
-- Every message has a `message_id` (`gmail:...`, `tally:...`, `webhook:...`). Duplicates from Gmail re-delivery or Tally retries stop before the AI call.
-- API keys and the OAuth client live only in n8n credentials and never enter n8n's environment. A shared token protects the webhook.
-- Inbound mail contains personal data. Before using the router with real customers, sign Anthropic's data processing addendum and record the processing (GDPR/DSGVO). If the processing has to stay in the EU, Claude is also available through Google Cloud Vertex AI and Amazon Bedrock in EU regions. That needs a different endpoint and credential in the two Claude HTTP nodes.
+- Every message has a `message_id` (`gmail:...`, `tally:...`, `webhook:...`). n8n remembers the last 10,000, so a duplicate from a Gmail re-delivery or a repeated webhook call stops before any Sheets read or AI call.
+- Rows are appended on Google's side, so parallel executions never overwrite each other. Google Sheets allows 60 reads per minute per account; the router needs about 2 per message because the Brands tab is cached for 5 minutes, which is enough for roughly 30 messages a minute. Above that, Sheets calls retry and then report through the error workflow.
+- API keys and the OAuth client live only in n8n credentials and never enter n8n's environment. The webhook needs the shared token and rejects every request while none is configured.
+- Inbound mail contains personal data. Before using the router with real customers, sign Anthropic's data processing addendum and record the processing (GDPR/DSGVO). If the processing has to stay in the EU, Claude is also available through Google Cloud Vertex AI and Amazon Bedrock in EU regions. Moving there means changing the two Claude HTTP nodes and `src/code/lib/anthropic.js`: a different endpoint and credential, the API version in the request body instead of a header, Bedrock's own model ids, and no `fallbacks` parameter, which those platforms don't offer.
 
 ## Development
 
@@ -234,7 +235,7 @@ npm run eval      # classifies the 20 fixtures with the real API: accuracy per f
 
 `src/` is the source of truth. Code nodes are assembled from `src/code/**`, with shared helpers pulled in through `// @include lib/<name>.js`, so the logic can be tested and reviewed like any other code. After changing a Code node in the n8n editor, copy the change back into `src/code/` and run `npm run build`. The workflows were tested on n8n 2.49.9: all five import cleanly, and the full chain of Code nodes runs inside n8n's task runner.
 
-On n8n Cloud or another instance without Docker, import `workflows/*.json` in the editor, create the five credentials yourself and re-select the Process message sub-workflow in the Intake's *Process each message* node. n8n Cloud has no `$env`, so put your settings into the `SETTINGS_FALLBACK` block at the top of these Code nodes: *Check token & normalize* (Intake), *Load settings* (Process message and Daily digest) and *Format error* (Error alerts).
+On n8n Cloud or another instance without Docker, import `workflows/*.json` in the editor, create the five credentials yourself, re-select the Process message sub-workflow in the Intake's *Process each message* node, and re-select *Inbound Router · Error alerts* as the error workflow in the settings of each other workflow. n8n Cloud has no `$env`, so put your settings into the `SETTINGS_FALLBACK` block at the top of these Code nodes: *Check token & normalize* (Intake), *Load settings* (Process message and Daily digest) and *Format error* (Error alerts). The Setup workflow can't read local files there, so create the spreadsheet (tabs Inbox and Brands) and one Google Doc per brand by hand: paste each `knowledge-base/*.md` file into a doc, and fill the Brands tab from `config/brands.json`.
 
 ## Ideas
 

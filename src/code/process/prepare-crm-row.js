@@ -8,15 +8,14 @@ const context = $input.first().json;
 const { message, classification: c, settings } = context;
 const draftId = context.gmail_draft?.id || '';
 
-const notes = [
-  c.reason,
-  context.draft?.notes,
+// Anything that went wrong on the way to a draft needs a person, and the
+// alert step tells the team about it.
+const problems = [
   context.draft_error ? `Draft not created: ${context.draft_error}` : '',
   context.gmail_draft?.error ? `Gmail refused the draft: ${context.gmail_draft.error}` : '',
   context.next?.draft && context.knowledge_base_loaded === false ? 'Knowledge base could not be loaded.' : '',
-]
-  .filter(Boolean)
-  .join(' · ');
+].filter(Boolean);
+const notes = [c.reason, context.draft?.notes, ...problems].filter(Boolean).join(' · ');
 
 return [
   {
@@ -28,7 +27,7 @@ return [
       language: c.language,
       lead_score: c.lead_score,
       hot: c.hot,
-      needs_human: c.needs_human,
+      needs_human: c.needs_human || problems.length > 0,
       summary: c.summary,
       from_name: c.contact.name || message.from_name,
       from_email: message.from_email,

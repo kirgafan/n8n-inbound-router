@@ -92,6 +92,17 @@ console.log('✓ workflows   imported from ./workflows (imported workflows start
 
 // 3. Publish
 if (publish) {
+  // n8n refuses to publish a workflow whose credentials don't exist, with an
+  // error that doesn't say which setting is missing. Check first.
+  const available = new Set([...existing, ...credentials.map((credential) => credential.id)]);
+  const missing = Object.keys(CREDENTIALS).map(ref).filter((credential) => !available.has(credential.id));
+  if (missing.length) {
+    console.error('\nNot published: every workflow needs these credentials first:');
+    for (const credential of missing) console.error(`  - ${credential.name}`);
+    console.error('Fill in ANTHROPIC_API_KEY, TELEGRAM_BOT_TOKEN, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env');
+    console.error('(or create these credentials in n8n by hand), then run: npm run provision -- --publish');
+    process.exit(1);
+  }
   // Order matters: the error workflow and the sub-workflow must be live
   // before the triggers start handing work to them.
   for (const id of [IDS.errors, IDS.process, IDS.intake, IDS.digest]) {

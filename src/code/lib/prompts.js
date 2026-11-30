@@ -46,24 +46,32 @@ const DRAFT_SCHEMA = {
   additionalProperties: false,
 };
 
+// Everything the sender controls has its angle brackets escaped, so a message
+// cannot close the <message> tag and pose as instructions after it.
+function untrusted(value) {
+  return String(value ?? '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 function renderMessage(message) {
   const lines = [];
   lines.push(
     message.channel === 'email'
       ? 'Channel: email'
-      : `Channel: web form${message.form_name ? ` "${message.form_name}"` : ''}`,
+      : `Channel: web form${message.form_name ? ` "${untrusted(message.form_name)}"` : ''}`,
   );
-  if (message.received_at) lines.push(`Received: ${message.received_at}`);
-  const sender = [message.from_name, message.from_email ? `<${message.from_email}>` : ''].filter(Boolean).join(' ');
+  if (message.received_at) lines.push(`Received: ${untrusted(message.received_at)}`);
+  const sender = [untrusted(message.from_name), message.from_email ? `<${untrusted(message.from_email)}>` : '']
+    .filter(Boolean)
+    .join(' ');
   lines.push(`From: ${sender || 'unknown'}`);
-  if (message.to && message.to.length) lines.push(`To: ${message.to.join(', ')}`);
-  if (message.subject) lines.push(`Subject: ${message.subject}`);
+  if (message.to && message.to.length) lines.push(`To: ${message.to.map(untrusted).join(', ')}`);
+  if (message.subject) lines.push(`Subject: ${untrusted(message.subject)}`);
   const answers = Object.entries(message.fields ?? {}).filter(([, value]) => String(value ?? '').trim());
   if (answers.length) {
     lines.push('Form answers:');
-    for (const [label, value] of answers) lines.push(`- ${label}: ${value}`);
+    for (const [label, value] of answers) lines.push(`- ${untrusted(label)}: ${untrusted(value)}`);
   }
-  lines.push('', message.text ? message.text : '(no message text)');
+  lines.push('', message.text ? untrusted(message.text) : '(no message text)');
   return `<message>\n${lines.join('\n')}\n</message>`;
 }
 

@@ -19,6 +19,7 @@ const KNOWN_NODES = {
   'n8n-nodes-base.executeWorkflowTrigger': [1.1],
   'n8n-nodes-base.googleSheets': [4.7],
   'n8n-nodes-base.googleDocs': [2],
+  'n8n-nodes-base.removeDuplicates': [2],
   'n8n-nodes-base.httpRequest': [4.5],
   'n8n-nodes-base.telegram': [1.2],
   'n8n-nodes-base.scheduleTrigger': [1.4],
@@ -84,6 +85,28 @@ test('Code nodes are fully assembled and parse as JavaScript', () => {
       assert.doesNotThrow(() => new AsyncFunction('$input', '$', '$env', code), `${node.name} has a syntax error`);
     }
   }
+});
+
+test('Google Sheets: rows are appended server-side and every routine Sheets call retries', () => {
+  const processFlow = built.find(({ workflow }) => workflow.id === IDS.process).workflow;
+  const node = (name) => processFlow.nodes.find((n) => n.name === name);
+  // Without useAppend n8n writes to a precomputed row, and parallel runs overwrite each other.
+  assert.equal(node('Log to CRM').parameters.options.useAppend, true);
+  for (const { workflow } of built.filter(({ workflow: w }) => [IDS.process, IDS.digest].includes(w.id))) {
+    for (const sheets of workflow.nodes.filter((n) => n.type === 'n8n-nodes-base.googleSheets')) {
+      assert.equal(sheets.retryOnFail, true, `${workflow.name} › ${sheets.name} retries a 429`);
+    }
+  }
+});
+
+test('process: duplicates stop before any Sheets read or Claude call', () => {
+  const processFlow = built.find(({ workflow }) => workflow.id === IDS.process).workflow;
+  const dedup = processFlow.nodes.find((n) => n.name === 'Skip if already processed');
+  assert.equal(dedup.type, 'n8n-nodes-base.removeDuplicates');
+  assert.equal(dedup.parameters.operation, 'removeItemsSeenInPreviousExecutions');
+  assert.equal(dedup.parameters.dedupeValue, '={{ $json.message.message_id }}');
+  assert.deepEqual(processFlow.connections['Load settings'].main[0].map((c) => c.node), ['Skip if already processed']);
+  assert.deepEqual(processFlow.connections['Skip if already processed'].main[0].map((c) => c.node), ['Brands from cache']);
 });
 
 test('credentials reference the ids created by `npm run provision`', () => {

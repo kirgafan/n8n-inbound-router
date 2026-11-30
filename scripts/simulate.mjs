@@ -6,7 +6,7 @@
 //   npm run simulate -- --only hot-lead-de   one fixture (by id)
 //   npm run simulate -- --fresh              new ids, so already-logged fixtures run again
 //   npm run simulate -- --test               editor test URL (/webhook-test/inbound)
-//   npm run simulate -- --url <full webhook url> --delay 2000
+//   npm run simulate -- --url <full webhook url> --delay 5000
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './lib/code.mjs';
@@ -21,7 +21,9 @@ const flag = (name) => args.includes(`--${name}`);
 
 const env = loadEnv();
 const url = option('url', `http://localhost:5678/${flag('test') ? 'webhook-test' : 'webhook'}/inbound`);
-const delay = Number(option('delay', '1000'));
+// 3 s between messages keeps a full run (20 messages in about a minute) well
+// inside Google Sheets' 60 reads per minute.
+const delay = Number(option('delay', '3000'));
 const only = option('only', '');
 const suffix = flag('fresh') ? `-${Date.now().toString(36)}` : '';
 
@@ -65,8 +67,11 @@ for (const [index, fixture] of fixtures.entries()) {
   if (index < fixtures.length - 1) await new Promise((resolve) => setTimeout(resolve, delay));
 }
 
+// exitCode instead of process.exit(): open fetch sockets still need to close,
+// and exiting early trips a libuv assertion on Windows.
 if (failed) {
   console.log(`\n${failed} request(s) failed. Is the Intake workflow published (or listening, with --test)?`);
-  process.exit(1);
+  process.exitCode = 1;
+} else {
+  console.log('\nDone. Watch the executions in n8n, the Inbox tab, Gmail drafts and Telegram.');
 }
-console.log('\nDone. Watch the executions in n8n, the Inbox tab, Gmail drafts and Telegram.');

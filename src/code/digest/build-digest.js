@@ -3,7 +3,7 @@
 // @include lib/text.js
 
 const { settings } = $('Load settings').first().json;
-if (!settings.telegramChatId) throw new Error('TELEGRAM_CHAT_ID is not set, so there is nowhere to send the digest.');
+if (!settings.telegramChatId) return []; // an empty TELEGRAM_CHAT_ID turns alerts and the digest off
 
 const brandNames = {};
 for (const item of $('Read brands').all()) {

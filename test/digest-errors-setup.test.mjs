@@ -55,6 +55,14 @@ test('digest on an empty CRM (alwaysOutputData gives one empty item)', async () 
   assert.match(out.text, /No new messages/);
 });
 
+test('an empty TELEGRAM_CHAT_ID turns the digest off quietly instead of failing every morning', async () => {
+  const out = await runCode('digest/build-digest.js', {
+    input: [{}],
+    nodes: { 'Load settings': [{ settings: { ...settings, telegramChatId: '' } }], 'Read brands': brands },
+  });
+  assert.equal(out.length, 0);
+});
+
 test('error alert formatting', async () => {
   const payload = {
     execution: {

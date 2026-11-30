@@ -1,6 +1,6 @@
 // Inbound Router · Daily digest: every morning it sends counts per brand and
 // type, hot leads, urgent tickets and the open backlog to Telegram.
-import { CREDENTIALS, IDS, createWorkflow, sheetDoc, sheetTab } from '../../scripts/lib/workflow.mjs';
+import { CREDENTIALS, IDS, SHEETS_RETRY, createWorkflow, sheetDoc, sheetTab } from '../../scripts/lib/workflow.mjs';
 
 const SHEET_ID = "={{ $('Load settings').first().json.settings.sheetId }}";
 
@@ -28,7 +28,7 @@ export default function digest() {
     4.7,
     [440, 0],
     { documentId: sheetDoc('={{ $json.settings.sheetId }}'), sheetName: sheetTab('Brands'), options: {} },
-    { credentials: CREDENTIALS.sheets },
+    { credentials: CREDENTIALS.sheets, alwaysOutputData: true, ...SHEETS_RETRY },
   );
   wf.add(
     'Read CRM',
@@ -36,7 +36,7 @@ export default function digest() {
     4.7,
     [660, 0],
     { documentId: sheetDoc(SHEET_ID), sheetName: sheetTab('Inbox'), options: {} },
-    { credentials: CREDENTIALS.sheets, executeOnce: true, alwaysOutputData: true },
+    { credentials: CREDENTIALS.sheets, executeOnce: true, alwaysOutputData: true, ...SHEETS_RETRY },
   );
   wf.codeNode('Build digest', 'digest/build-digest.js', [880, 0]);
   wf.add(

@@ -110,6 +110,10 @@ export function createWorkflow({ id, name, settings = {} }) {
   return { add, codeNode, note, ifTrue, connect, chain, toJSON };
 }
 
+// Google Sheets answers 429 when the per-minute quota is used up, and the
+// Sheets node does not retry that on its own.
+export const SHEETS_RETRY = { retryOnFail: true, maxTries: 5, waitBetweenTries: 5000 };
+
 // Google Sheets helpers (resource locators by id / by tab name).
 export const sheetDoc = (expression) => ({ __rl: true, mode: 'id', value: expression });
 export const sheetTab = (tabName) => ({ __rl: true, mode: 'name', value: tabName });
